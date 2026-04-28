@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Base Compose file for mirte-docker. Always combined with one GPU override:
+#   compose.yml + compose.gpu.{nvidia,integrated,software}.yml
+#
+# install.sh writes COMPOSE_FILE into .env so `docker compose ...` invocations
+# pick up the right chain automatically — no `-f` flags needed.
+
+services:
+  mirte_sim:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        HOST_UID: ${HOST_UID:?HOST_UID is required — run ./install.sh}
+        HOST_GID: ${HOST_GID:?HOST_GID is required — run ./install.sh}
+    image: mirte-docker:local
+    container_name: mirte_sim
+    hostname: mirte_sim
+    network_mode: host
+    ipc: host
+    environment:
+      DISPLAY: ${DISPLAY:?DISPLAY is required for the Gazebo GUI}
+      XAUTHORITY: /tmp/.xauth
+      QT_X11_NO_MITSHM: "1"
+      RMW_IMPLEMENTATION: ${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}
+      MIRTE_REF: ${MIRTE_REF:?MIRTE_REF is required — run ./install.sh}
+    volumes:
+      - "${WORKSPACE_DIR:-./ros2_ws}:/ros2_ws"
+      - "/tmp/.X11-unix:/tmp/.X11-unix:rw"
+      - "${XAUTHORITY:?XAUTHORITY is required — run ./install.sh}:/tmp/.xauth:ro"
+    working_dir: /ros2_ws
+    stdin_open: true
+    tty: true
+    command: ["sleep", "infinity"]

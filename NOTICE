@@ -1,0 +1,38 @@
+mirte-docker
+Copyright 2026 Fabian Dumitrascu and contributors.
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for details.
+
+================================================================================
+Upstream NOTICE — propagated from MIRTE (https://github.com/mirte-robot/mirte-gazebo)
+under Apache License 2.0 § 4(d):
+================================================================================
+
+This software is licensed under the Apache License, Version 2.0.
+See the LICENSE file for details.
+
+Technische Universiteit Delft hereby disclaims all copyright interest
+in the software of "MIRTE robot" (an educational robot) written by the
+Author(s).
+prof. dr. ir. Fred van Keulen, Dean of Mechanical Engineering
+
+================================================================================
+Third-party components incorporated at runtime (cloned into the host workspace
+by install.sh; not bundled in this repository):
+================================================================================
+
+  * MIRTE Gazebo simulation
+    https://github.com/mirte-robot/mirte-gazebo
+    Apache License 2.0
+    Copyright Delft University of Technology (TU Delft).
+
+  * MIRTE ROS packages
+    https://github.com/mirte-robot/mirte-ros-packages
+    Apache License 2.0
+    Copyright Delft University of Technology (TU Delft).
+
+  * gazebo-grasp-plugin (humble-grasp-fix branch)
+    https://github.com/RCPRG-ros-pkg/gazebo-grasp-plugin
+    BSD-3-Clause License
+    Copyright JenniferBuehler / RCPRG-ros-pkg.

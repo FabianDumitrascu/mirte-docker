@@ -1,1 +1,274 @@
 # mirte-docker
+
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
+A Linux-only Docker environment for running the [MIRTE](https://mirte.org) educational robot's Gazebo Classic simulation. One command from clone to a running sim — no native ROS install, no Ubuntu version mismatches.
+
+---
+
+## Why this exists
+
+MIRTE is an educational mobile robot platform from TU Delft. Its [official simulation install procedure](https://docs.mirte.org/0.2.0/doc/simulation/install_simulation.html) requires Ubuntu 22.04 with ROS 2 Humble and Gazebo Classic 11. That combination is hostile to install on any modern Linux distribution:
+
+- **Gazebo Classic** reached upstream end-of-life in **January 2025** and is not packaged for Ubuntu 24.04 or newer.
+- **ROS 2 Humble** is locked to Ubuntu 22.04 (Jammy).
+
+So on a current laptop running Ubuntu 24.04, Fedora, Arch, or Debian 12, the canonical MIRTE install path simply doesn't work. This repo solves that by containerising the entire runtime — ROS 2 Humble, Gazebo Classic 11, MIRTE's system dependencies — while keeping a normal developer experience: source on the host, edited in your normal editor, GUI through your host X server, GPU acceleration where available, and files owned by you (not root).
+
+The intent is twofold: a working sim for any Linux user, and a re-usable submodule that course projects can pin to a tagged release.
+
+---
+
+## Prerequisites
+
+- **Linux host.** Ubuntu 22.04+, Debian 12+, Fedora 39+, Arch, or any other modern distro with Docker support. **WSL2 / Docker Desktop / Windows / macOS are not supported.**
+- **Docker Engine** ≥ 20.10.
+- **Docker Compose v2+** (the `docker compose` plugin, not legacy `docker-compose`).
+- **Git** and **Bash**.
+- **xauth** (`apt install xauth` on Debian/Ubuntu, `pacman -S xorg-xauth` on Arch). Recommended; install.sh falls back to `xhost +local:docker` if missing.
+- **envsubst** (`apt install gettext-base` on Debian/Ubuntu).
+- **NVIDIA users:** [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) installed and registered as a Docker runtime. Verify with `docker info | grep -i nvidia`.
+
+---
+
+## Quickstart (standalone)
+
+```bash
+git clone https://github.com/<owner>/mirte-docker.git
+cd mirte-docker
+./install.sh
+```
+
+First run takes ~8–15 minutes (Docker image build + MIRTE source clone + first colcon build). Re-running is idempotent and fast.
+
+Then launch the simulation:
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 launch mirte_gazebo gazebo_mirte_master_empty.launch.xml'
+```
+
+Gazebo opens with the MIRTE Master robot in an empty world. Drive it from another terminal:
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 run teleop_twist_keyboard teleop_twist_keyboard \
+     --ros-args --remap cmd_vel:=/mirte_base_controller/cmd_vel_unstamped'
+```
+
+---
+
+## Quickstart (as a submodule)
+
+If you have a parent project (e.g. an MDP course project) and want `mirte-docker` to live under it:
+
+```bash
+# In your parent project
+git submodule add https://github.com/<owner>/mirte-docker.git docker
+git submodule update --init --recursive
+
+./docker/install.sh
+```
+
+The MIRTE workspace defaults to your parent project's root (`./ros2_ws/`), not inside the submodule. So your parent project's layout becomes:
+
+```
+parent/
+├── docker/        ← mirte-docker (submodule)
+├── ros2_ws/       ← MIRTE source, build/, install/, log/
+└── ...your project files
+```
+
+Add `ros2_ws/` to your parent project's `.gitignore` (it's not gitignored automatically — only files inside the submodule are).
+
+To pin to a specific release, check out the tag inside the submodule and commit the gitlink:
+
+```bash
+cd docker && git checkout v0.1.0 && cd ..
+git add docker && git commit -m "pin mirte-docker to v0.1.0"
+```
+
+---
+
+## GPU mode
+
+`install.sh` auto-detects one of three modes:
+
+| Mode | Detection | Performance |
+|---|---|---|
+| `nvidia` | `nvidia-smi` present AND `docker info` shows the `nvidia` runtime | Full hardware acceleration |
+| `integrated` | `/dev/dri/renderD128` exists | Hardware-accelerated on Intel/AMD iGPU |
+| `software` | Fallback when no GPU access | ~5–15 fps for empty worlds; usable for headless tests |
+
+Override detection at install time:
+
+```bash
+./install.sh --gpu nvidia      # or integrated, or software
+```
+
+Or set `MIRTE_GPU` in `.env` after install:
+
+```bash
+echo "MIRTE_GPU=integrated" >> .env
+docker compose up -d --force-recreate
+```
+
+---
+
+## Common commands
+
+```bash
+# Open a shell in the running container
+docker compose exec mirte_sim bash
+
+# Rebuild the workspace after editing MIRTE source on the host
+docker compose exec mirte_sim bash -lc 'cd /ros2_ws && colcon build --symlink-install'
+
+# View container logs
+docker compose logs -f mirte_sim
+
+# Stop the container without removing it (state preserved)
+docker compose stop
+
+# Restart after a stop
+docker compose start
+
+# Tear down container + remove volumes (workspace contents preserved on host)
+./install.sh --clean
+
+# Rebuild the image from scratch
+./install.sh --no-cache
+```
+
+You don't need to remember `-f compose.yml -f compose.gpu.<mode>.yml` flags — `install.sh` writes `COMPOSE_FILE` into `.env` so every `docker compose ...` invocation picks up the right chain automatically.
+
+---
+
+## Try also
+
+The MIRTE Pioneer variant on a RoboCup-Junior course:
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 launch mirte_gazebo gazebo_mirte_pioneer_robocupjunior.launch.xml'
+```
+
+A simpler differential-drive robot on a competition track with line-following IR sensors. Useful for educational use.
+
+---
+
+## Pinning MIRTE source
+
+`mirte-docker` ships with `mirte-ros-packages` pinned via the `MIRTE_REF` env-var. The default in `.env.example` is a SHA verified to build cleanly at the time of release. To track upstream's `develop` branch instead (faster moving, may break):
+
+```bash
+echo "MIRTE_REF=develop" >> .env   # or any other branch / tag / SHA
+./install.sh --clean              # rebuild from clean state
+```
+
+To roll back to a known-good SHA after `develop` breaks something, set `MIRTE_REF` back to the value in `.env.example` (or check the v0.1.0 release notes for known-good SHAs).
+
+---
+
+## Troubleshooting
+
+### `Error: Can't open display: :0`
+
+Your X server isn't accepting the container's connection.
+
+- Verify `echo $DISPLAY` on the host returns `:0` (or your actual display).
+- Re-run `./install.sh` to refresh the xauth cookie.
+- If `xauth` isn't installed: `sudo apt install xauth` (Debian/Ubuntu) or `sudo pacman -S xorg-xauth` (Arch). Then re-run `./install.sh`.
+- Last resort: `xhost +local:docker` on the host (looser security; documented fallback).
+
+### `nvidia-smi: command not found` (or NVIDIA runtime missing)
+
+Install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then:
+
+```bash
+sudo nvidia-ctk runtime configure --runtime=docker
+sudo systemctl restart docker
+docker info | grep -i nvidia    # should list nvidia under Runtimes
+./install.sh --gpu nvidia
+```
+
+If you don't have an NVIDIA GPU at all, force a different mode: `./install.sh --gpu integrated` or `./install.sh --gpu software`.
+
+### `Permission denied` on `/dev/dri/renderD128` (integrated GPU mode)
+
+Your container user isn't in the host's render group. `install.sh` reads `getent group render` to find the GID. If your distro names the group differently (some use `video` only):
+
+```bash
+getent group render || getent group video
+# Note the numeric GID, then in .env:
+echo "RENDER_GID=<gid>" >> .env
+docker compose up -d --force-recreate
+```
+
+### `PackageNotFoundError: 'robocup_home_simulation'` (or similar)
+
+You're running `gazebo_mirte_master_navigation.launch.py`. **Known limitation:** that launch file references kas-lab research packages that are NOT in MIRTE's upstream `sources.repos`. It's broken on vanilla MIRTE installs (not just here). Use `gazebo_mirte_master_empty.launch.xml` or `gazebo_mirte_pioneer_robocupjunior.launch.xml` instead.
+
+### Container exits immediately
+
+Check logs: `docker compose logs mirte_sim`. The most common cause is a missing required env-var (`HOST_UID`, `DISPLAY`, `XAUTHORITY`, `MIRTE_REF`); `compose.yml` deliberately fails loudly when any are missing. Re-run `./install.sh` to regenerate `.env`.
+
+### `colcon build` fails on rosdep keys
+
+Either:
+- Network issue during `rosdep install` — retry.
+- Upstream MIRTE regression on `develop` — set `MIRTE_REF` back to the verified SHA in `.env.example`, then `./install.sh --clean`.
+- Missing apt package in the image — file an issue.
+
+### Wheels don't turn when you teleop
+
+The MIRTE Master uses `ros2_control` + Gazebo's `p3d` plugin to fake mecanum motion (no native mecanum plugin exists for ROS 2 Classic). The launch file spawns the controllers automatically — if wheels are stuck, verify:
+
+```bash
+docker compose exec mirte_sim bash -lc 'ros2 control list_controllers'
+```
+
+You should see `mirte_base_controller` `active`. If not, the launch file may have failed to start the controllers — restart Gazebo.
+
+### Gazebo runs but rendering is slow / `glxinfo` shows `llvmpipe` on an NVIDIA host
+
+`NVIDIA_DRIVER_CAPABILITIES` must include `graphics`. Check:
+
+```bash
+docker compose exec mirte_sim bash -lc 'echo $NVIDIA_DRIVER_CAPABILITIES'
+docker compose exec mirte_sim bash -lc 'glxinfo -B | grep -i renderer'
+```
+
+If the renderer string says `llvmpipe`, the NVIDIA runtime isn't fully wired. Confirm `docker info | grep -i nvidia` shows the runtime, then `./install.sh --clean` to rebuild from scratch.
+
+---
+
+## For submodule consumers
+
+The Compose **service name `mirte_sim`** is treated as part of the public API. If you build tooling on top of `mirte-docker` (your own scripts referencing `docker compose exec mirte_sim ...`), it will keep working across `mirte-docker` minor versions. Renaming the service is a major-version bump. The same applies to:
+
+- The env-var names in `.env.example`.
+- The `install.sh` CLI flags (`--gpu`, `--workspace-dir`, `--clean`).
+- The default workspace location (`$parent/ros2_ws/` in submodule mode).
+
+Pin to an exact tag for reproducibility:
+
+```bash
+cd docker && git checkout v0.1.0 && cd ..
+git add docker && git commit -m "pin mirte-docker to v0.1.0"
+```
+
+---
+
+## License + Acknowledgments
+
+`mirte-docker` is licensed under the **Apache License, Version 2.0** — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Built on the work of:
+
+- The **[MIRTE](https://github.com/mirte-robot)** team at TU Delft, who created and maintain the robot platform and the simulation.
+- **TU Delft**'s educational robotics group, whose copyright disclaimer in MIRTE's NOTICE is propagated here.
+- **[RCPRG-ros-pkg/gazebo-grasp-plugin](https://github.com/RCPRG-ros-pkg/gazebo-grasp-plugin)** for the grasp-fix branch that makes MIRTE's gripper actually grip.
+- The **Open Robotics** team for the `osrf/ros` Docker images that this image builds on.
+
+This project exists because MIRTE is excellent and its install path is painful. Thanks to the upstream maintainers for the former; this repo only addresses the latter.

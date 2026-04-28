@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# NVIDIA GPU override. Requires the NVIDIA Container Toolkit installed and
+# registered as a Docker runtime on the host.
+# Verify with: docker info | grep -i nvidia
+#
+# NVIDIA_DRIVER_CAPABILITIES MUST include `graphics` (or be `all`) — without
+# it the GPU is visible to nvidia-smi but OpenGL silently falls back to
+# software rendering. The Dockerfile sets ENV NVIDIA_DRIVER_CAPABILITIES=all
+# already; this duplicates it at the compose layer for explicit override.
+
+services:
+  mirte_sim:
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

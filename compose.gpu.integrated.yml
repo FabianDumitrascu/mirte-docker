@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Intel / AMD integrated GPU override. Mounts /dev/dri so the container can
+# access the iGPU; group_add ensures the container's `mirte` user (UID/GID
+# matched to host) also has the host's render-group GID and can read the
+# device nodes.
+#
+# install.sh sets RENDER_GID by reading `getent group render` on the host.
+# If your distro uses a different group name (e.g. `video` only), set
+# RENDER_GID to the appropriate numeric GID in .env.
+
+services:
+  mirte_sim:
+    devices:
+      - "/dev/dri:/dev/dri"
+    group_add:
+      - "${RENDER_GID:?RENDER_GID is required for integrated GPU mode — run ./install.sh}"
