@@ -93,8 +93,11 @@ Stop `slam_toolbox`, then in the same third terminal:
 ```bash
 docker compose exec mirte_sim bash -lc \
   'ros2 launch nav2_bringup bringup_launch.py use_sim_time:=true \
-     map:=/ros2_ws/empty_world_map.yaml'
+     map:=/ros2_ws/empty_world_map.yaml \
+     params_file:=/etc/mirte/nav2.yaml'
 ```
+
+The `params_file:=/etc/mirte/nav2.yaml` override is required for the same TF-tree reason as the SLAM one: AMCL's upstream default has `base_frame_id: "base_footprint"` which doesn't exist in MIRTE's URDF. Without it AMCL spams "Couldn't transform from lidar_link to base_footprint" forever and the particle filter never updates.
 
 `AMCL` takes the saved map and tracks the robot's pose. In RViz, use "2D Pose Estimate" to seed AMCL near the robot's actual sim pose, then "Nav2 Goal" to plan a path. Costmap tuning (footprint, inflation radius, planner timeouts) is up to you — the defaults work for empty worlds, less well for cluttered ones.
 
@@ -443,7 +446,8 @@ Once saved, **stop slam_toolbox** in Terminal B (Ctrl-C). Leave the sim (Termina
 ```bash
 docker compose exec mirte_sim bash -lc \
   'ros2 launch nav2_bringup localization_launch.py use_sim_time:=true \
-     map:=/ros2_ws/test_room_map.yaml'
+     map:=/ros2_ws/test_room_map.yaml \
+     params_file:=/etc/mirte/nav2.yaml'
 ```
 
 This starts `map_server` (publishes the saved map on `/map` again) and `amcl` (the Adaptive Monte Carlo Localization filter that tracks the robot's pose given the map + lidar). After a few seconds you should see:
@@ -478,7 +482,8 @@ If you also want to test the planning + control side, swap `localization_launch.
 ```bash
 docker compose exec mirte_sim bash -lc \
   'ros2 launch nav2_bringup bringup_launch.py use_sim_time:=true \
-     map:=/ros2_ws/test_room_map.yaml'
+     map:=/ros2_ws/test_room_map.yaml \
+     params_file:=/etc/mirte/nav2.yaml'
 ```
 
 Then in RViz, click the **"Nav2 Goal"** tool and click+drag somewhere clear inside the map. Nav2 plans a path (visible as a green line) and the planner sends `/cmd_vel` commands to the robot. Note: Nav2's defaults are tuned for differential-drive robots; with our omnidirectional sim and the v0.2.x p3d-only motion path, the controller may oscillate near the goal. The fix is in v0.3.x once the wheel-controller chain is sorted.

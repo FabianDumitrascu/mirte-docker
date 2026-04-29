@@ -47,6 +47,11 @@ RUN apt-get update \
 # Use via `slam_params_file:=/etc/mirte/slam.yaml` on the launch command line.
 COPY config/mirte_slam.yaml /etc/mirte/slam.yaml
 
+# nav2 params with AMCL's base_frame_id set to base_link (same TF-tree fix as
+# above, applied to nav2's localization stack). Use via
+# `params_file:=/etc/mirte/nav2.yaml` on the launch command line.
+COPY config/mirte_nav2.yaml /etc/mirte/nav2.yaml
+
 # Test world for verifying the SLAM + nav2 stack — a simple 6x6m enclosed
 # room with four interior obstacles. Use via
 # `world:=/etc/mirte/worlds/test_room.world` on the launch command line.
