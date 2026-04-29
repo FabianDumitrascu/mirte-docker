@@ -230,20 +230,17 @@ docker compose exec mirte_sim bash -lc 'ros2 control list_controllers'
 
 You should see `mirte_base_controller` `active`. If not, the launch file may have failed to start the controllers — restart Gazebo.
 
-### Gazebo runs at single-digit FPS on an NVIDIA host (hybrid laptop) — known issue
+### Gazebo renders at single-digit FPS / `glxinfo` shows `llvmpipe` (NVIDIA mode)
 
-Symptom: launch log shows `MESA: error: Failed to query drm device` and `libGL error: failed to load driver: iris` from `gzserver` / `gzclient`. `glxinfo` inside the container reports `OpenGL renderer string: llvmpipe (LLVM ...)`. Sim is usable but ~2 FPS.
+`compose.gpu.nvidia.yml` sets `__GLX_VENDOR_LIBRARY_NAME=nvidia` so libglvnd routes OpenGL through the NVIDIA GLX vendor library instead of falling back to Mesa's iris driver (which can't find an Intel render node when the NVIDIA Container Toolkit only forwards `/dev/dri/renderD12N`). If you nevertheless see `OpenGL renderer string: llvmpipe (...)`:
 
-Root cause: on hybrid laptops (NVIDIA GPU + Intel iGPU), libglvnd's GLX dispatcher defaults to Mesa's iris driver, which fails on the NVIDIA-only `/dev/dri/renderD129` that the NVIDIA Container Toolkit forwards. OpenGL silently falls back to llvmpipe (software rendering).
+```bash
+docker compose exec mirte_sim bash -lc 'glxinfo -B | grep -iE "vendor|renderer"'
+```
 
-**No tested fix yet for v0.1.x.** Setting `__GLX_VENDOR_LIBRARY_NAME=nvidia` in the container env switches the renderer to NVIDIA but has caused gzserver instability in our test environment — try at your own risk.
-
-Workarounds you can try yourself:
-- Launch with sensors disabled: `ros2 launch mirte_gazebo gazebo_mirte_master_empty.launch.xml depth_camera_enable:=False lidar_enable:=False sonar_enable:=False`. Cuts a lot of the per-frame OpenGL load.
-- Use the Pioneer variant (smaller robot, fewer sensors) for non-Master work.
-- Run gzserver headless and gzclient in a separate session if your workflow allows.
-
-Tracked as a v0.2.x investigation.
+- Confirm `nvidia-smi` works inside the container (`docker compose exec mirte_sim nvidia-smi`). If it doesn't list your GPU, the NVIDIA Container Toolkit isn't wired correctly — re-install it and re-run `./install.sh --gpu nvidia`.
+- Confirm the env-var is set inside the container: `docker compose exec mirte_sim bash -lc 'env | grep GLX'`.
+- Force a recreate to pick up the env-var if you upgraded `mirte-docker` from a pre-v0.1.2 release without rebuilding: `docker compose up -d --force-recreate`.
 
 ### Sim hangs at launch / `spawn_entity` times out at 30 s
 

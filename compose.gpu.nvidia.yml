@@ -8,12 +8,21 @@
 # it the GPU is visible to nvidia-smi but OpenGL silently falls back to
 # software rendering. The Dockerfile sets ENV NVIDIA_DRIVER_CAPABILITIES=all
 # already; this duplicates it at the compose layer for explicit override.
+#
+# __GLX_VENDOR_LIBRARY_NAME=nvidia forces libglvnd's GLX dispatcher to load
+# `libGLX_nvidia.so` instead of trying Mesa's iris driver first. Without this,
+# on hybrid laptops (NVIDIA + Intel iGPU) where the NVIDIA Container Toolkit
+# only injects the NVIDIA `/dev/dri/renderD12N` node, Mesa fails to find an
+# Intel render node and silently falls back to `llvmpipe` (CPU software
+# rendering, ~2 FPS). Verified in v0.1.2 to work cleanly with the Gazebo Fuel
+# fix in place.
 
 services:
   mirte_sim:
     environment:
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: all
+      __GLX_VENDOR_LIBRARY_NAME: nvidia
     deploy:
       resources:
         reservations:
