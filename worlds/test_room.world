@@ -1,0 +1,121 @@
+<?xml version="1.0" ?>
+<!--
+  Simple test world for verifying the mirte-docker SLAM + nav2 stack.
+
+  A 6 m x 6 m enclosed room with four interior obstacles arranged to
+  give slam_toolbox enough geometric variety to build a recognisable
+  occupancy grid and exercise loop closure when you drive a full lap.
+
+  Coordinate frame:    map origin at (0,0), walls at +/-3 on each axis.
+  MIRTE spawn pose:    (1.0527, 0.509611) — inside the room, NE quadrant.
+  Lidar reach:         12 m max; at the spawn the far walls are < 5 m
+                       away so the robot sees structure from the start.
+
+  Use via:
+    ros2 launch mirte_gazebo gazebo_mirte_master_empty.launch.xml \
+      world:=/etc/mirte/worlds/test_room.world
+
+  COPY'd into the image by Dockerfile at /etc/mirte/worlds/test_room.world.
+-->
+<sdf version="1.6">
+  <world name="mirte_test_room">
+
+    <include><uri>model://sun</uri></include>
+    <include><uri>model://ground_plane</uri></include>
+
+    <!-- Outer walls — 6m x 6m room, walls 0.1m thick, 1m tall -->
+
+    <model name="wall_north">
+      <static>true</static>
+      <pose>0 3 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>6 0.1 1</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>6 0.1 1</size></box></geometry>
+          <material><ambient>0.6 0.6 0.6 1</ambient><diffuse>0.6 0.6 0.6 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="wall_south">
+      <static>true</static>
+      <pose>0 -3 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>6 0.1 1</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>6 0.1 1</size></box></geometry>
+          <material><ambient>0.6 0.6 0.6 1</ambient><diffuse>0.6 0.6 0.6 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="wall_east">
+      <static>true</static>
+      <pose>3 0 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>0.1 6 1</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.1 6 1</size></box></geometry>
+          <material><ambient>0.6 0.6 0.6 1</ambient><diffuse>0.6 0.6 0.6 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="wall_west">
+      <static>true</static>
+      <pose>-3 0 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>0.1 6 1</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.1 6 1</size></box></geometry>
+          <material><ambient>0.6 0.6 0.6 1</ambient><diffuse>0.6 0.6 0.6 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Interior obstacles — varied shapes for SLAM feature variety -->
+
+    <model name="red_box">
+      <static>true</static>
+      <pose>2 2 0.25 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>0.5 0.5 0.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.5 0.5 0.5</size></box></geometry>
+          <material><ambient>0.8 0.2 0.2 1</ambient><diffuse>0.8 0.2 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="green_box">
+      <static>true</static>
+      <pose>-2 1.5 0.3 0 0 0.6</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>0.6 0.4 0.6</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.6 0.4 0.6</size></box></geometry>
+          <material><ambient>0.2 0.7 0.2 1</ambient><diffuse>0.2 0.7 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="blue_cylinder">
+      <static>true</static>
+      <pose>-1.5 -1.5 0.4 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><cylinder><radius>0.3</radius><length>0.8</length></cylinder></geometry></collision>
+        <visual name="v"><geometry><cylinder><radius>0.3</radius><length>0.8</length></cylinder></geometry>
+          <material><ambient>0.2 0.3 0.8 1</ambient><diffuse>0.2 0.3 0.8 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Long interior wall fragment — gives the lidar a distinctive feature
+         to lock loop closure onto. -->
+    <model name="yellow_long_box">
+      <static>true</static>
+      <pose>1.5 -2 0.5 0 0 0</pose>
+      <link name="link">
+        <collision name="c"><geometry><box><size>1.2 0.3 1</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>1.2 0.3 1</size></box></geometry>
+          <material><ambient>0.8 0.6 0.2 1</ambient><diffuse>0.8 0.6 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

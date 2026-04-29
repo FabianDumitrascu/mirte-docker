@@ -376,6 +376,124 @@ docker run --rm -v "$PWD":/host alpine sh -c 'rm -rf /host/ros2_ws/build /host/r
 docker compose exec mirte_sim bash -lc 'cd /ros2_ws && colcon build --symlink-install'
 ```
 
+### End-to-end SLAM + localization demo
+
+The image ships a small test world at `/etc/mirte/worlds/test_room.world` — a 6m × 6m enclosed room with four interior obstacles (a red cube, a green tilted box, a blue cylinder, a yellow long box) — designed to give slam_toolbox enough geometric variety to build a recognisable map and exercise loop closure when you drive a full lap. Use it to verify the SLAM stack end-to-end.
+
+You'll want **five terminal panes** open at once. Open each one with `docker compose exec mirte_sim bash -lc '<command>'` (or `bash -l` and run interactively).
+
+#### Phase 1 — Map the room with SLAM
+
+**Terminal A: launch the sim with the test world.**
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 launch mirte_gazebo gazebo_mirte_master_empty.launch.xml \
+     world:=/etc/mirte/worlds/test_room.world'
+```
+
+Gazebo opens with the MIRTE robot inside the test room. The `world:=…` argument is what swaps in the test world; without it you'd get the empty world.
+
+**Terminal B: launch slam_toolbox** (the v0.2.1 config-file override is required; without it slam_toolbox warns "Failed to compute odom pose" forever).
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true \
+     slam_params_file:=/etc/mirte/slam.yaml'
+```
+
+**Terminal C: open RViz to watch the map grow.**
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'rviz2 -d /opt/ros/humble/share/slam_toolbox/config/slam_toolbox_default.rviz'
+```
+
+In RViz:
+1. **Global Options → Fixed Frame** = `map`.
+2. **Add → By topic → /map → Map** (if not already there).
+3. **Add → RobotModel** (`Description Topic = /robot_description`).
+4. **Views panel → Type: TopDownOrtho, Target Frame: base_link, Scale: 50** — locks the camera onto the robot from above.
+
+**Terminal D: teleop and drive the robot a full lap around the room.**
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 run teleop_twist_keyboard teleop_twist_keyboard \
+     --ros-args --remap cmd_vel:=/cmd_vel'
+```
+
+Use `i`/`,`/`j`/`l` keys for forward/back/left/right, `q`/`z` to scale velocity. Drive a lap around the perimeter, weaving past each obstacle. Keep going until the four walls are cleanly visible in the OccupancyGrid (the gray pixels in RViz). A full lap typically takes 1–3 minutes.
+
+**Terminal E: save the map.**
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 run nav2_map_server map_saver_cli -f /ros2_ws/test_room_map'
+```
+
+This writes `test_room_map.pgm` (the raster) and `test_room_map.yaml` (the metadata) to your host workspace at `ros2_ws/test_room_map.{pgm,yaml}`. View the PGM directly with any image viewer to confirm the map looks right.
+
+Once saved, **stop slam_toolbox** in Terminal B (Ctrl-C). Leave the sim (Terminal A) and RViz (Terminal C) running.
+
+#### Phase 2 — Localize on the saved map with AMCL
+
+**Terminal B (reused): launch nav2's localization stack with the saved map.**
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 launch nav2_bringup localization_launch.py use_sim_time:=true \
+     map:=/ros2_ws/test_room_map.yaml'
+```
+
+This starts `map_server` (publishes the saved map on `/map` again) and `amcl` (the Adaptive Monte Carlo Localization filter that tracks the robot's pose given the map + lidar). After a few seconds you should see:
+
+```
+[lifecycle_manager-3]: Managed nodes are active
+```
+
+In RViz:
+1. **Add → By topic → /particle_cloud → PoseArray** — visualises AMCL's particle cloud (each red arrow is one hypothesis of where the robot might be).
+2. **Add → By topic → /amcl_pose → PoseWithCovariance** — the filter's mean estimate.
+3. Click the **"2D Pose Estimate"** tool in the RViz toolbar, then click+drag on the map at the robot's actual position (you can see it from the Gazebo window) and drag in the direction the robot is facing. AMCL initialises its particle cloud around that pose.
+
+Now teleop the robot again (Terminal D, same command as before). As it moves:
+
+- The particle cloud should **converge** — start out as a large fan of arrows, shrink as AMCL gets confident.
+- The Gazebo robot's actual pose (which you can read from `/odom`) and AMCL's estimated pose (`/amcl_pose`) should track each other within a few centimetres.
+- The map underneath stays fixed (this is the crucial difference vs. SLAM mode — we're no longer building, just localizing).
+
+Verify numerically that AMCL is publishing its estimate:
+
+```bash
+docker compose exec mirte_sim bash -lc 'timeout 3 ros2 topic echo --once /amcl_pose'
+```
+
+You want a `pose.pose.position` close to where the robot actually is in Gazebo, and a `covariance` matrix with small diagonal entries (filter has converged).
+
+#### Phase 2b — Optional: send a navigation goal
+
+If you also want to test the planning + control side, swap `localization_launch.py` for the full `bringup_launch.py`:
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 launch nav2_bringup bringup_launch.py use_sim_time:=true \
+     map:=/ros2_ws/test_room_map.yaml'
+```
+
+Then in RViz, click the **"Nav2 Goal"** tool and click+drag somewhere clear inside the map. Nav2 plans a path (visible as a green line) and the planner sends `/cmd_vel` commands to the robot. Note: Nav2's defaults are tuned for differential-drive robots; with our omnidirectional sim and the v0.2.x p3d-only motion path, the controller may oscillate near the goal. The fix is in v0.3.x once the wheel-controller chain is sorted.
+
+#### Cleanup
+
+When you're done, Ctrl-C each terminal in reverse order (Terminal E onwards). Or just nuke everything in the container at once:
+
+```bash
+docker compose exec --user root mirte_sim bash -lc \
+  'pkill -9 -f gzserver; pkill -9 -f gzclient; pkill -9 -f slam_toolbox; pkill -9 -f amcl; pkill -9 -f rviz2; pkill -9 -f "ros2 launch"'
+```
+
+---
+
 ### Test that the sim survived `--clean`
 
 Useful when you've changed `Dockerfile`, `install.sh`, or `sources.repos` and want a from-scratch verification:

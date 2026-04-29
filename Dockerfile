@@ -47,6 +47,11 @@ RUN apt-get update \
 # Use via `slam_params_file:=/etc/mirte/slam.yaml` on the launch command line.
 COPY config/mirte_slam.yaml /etc/mirte/slam.yaml
 
+# Test world for verifying the SLAM + nav2 stack — a simple 6x6m enclosed
+# room with four interior obstacles. Use via
+# `world:=/etc/mirte/worlds/test_room.world` on the launch command line.
+COPY worlds/test_room.world /etc/mirte/worlds/test_room.world
+
 # UID/GID-matched non-root user. Created AFTER the apt-install + rosdep layers
 # so changing HOST_UID across hosts doesn't invalidate the multi-GB cache.
 ARG HOST_UID=1000
