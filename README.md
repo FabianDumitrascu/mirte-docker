@@ -423,8 +423,10 @@ In RViz:
 ```bash
 docker compose exec mirte_sim bash -lc \
   'ros2 run teleop_twist_keyboard teleop_twist_keyboard \
-     --ros-args --remap cmd_vel:=/cmd_vel'
+     --ros-args --remap cmd_vel:=/mirte_base_controller/cmd_vel_unstamped'
 ```
+
+The remap is critical: MIRTE's launch file runs a `twist_mux` that fans `/zero_cmd_vel` (a 100 Hz zero-velocity stream) and `/mirte_base_controller/cmd_vel_unstamped` (your teleop) into `/cmd_vel`, with the `cmd_vel_unstamped` input given higher priority. Publishing teleop directly to `/cmd_vel` makes it fight twist_mux's 100 Hz zero stream — you get short bursts of motion that stop immediately. Publishing to `cmd_vel_unstamped` lets twist_mux forward your commands cleanly.
 
 Use `i`/`,`/`j`/`l` keys for forward/back/left/right, `q`/`z` to scale velocity. Drive a lap around the perimeter, weaving past each obstacle. Keep going until the four walls are cleanly visible in the OccupancyGrid (the gray pixels in RViz). A full lap typically takes 1–3 minutes.
 
