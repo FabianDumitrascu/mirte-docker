@@ -199,6 +199,199 @@ A simpler differential-drive robot on a competition track with line-following IR
 
 ---
 
+## Examples & verification recipes
+
+Diagnostic commands and small recipes that go a level deeper than the Quickstart — useful for verifying things are working, inspecting state, and debugging.
+
+### Verify GPU rendering
+
+Confirm OpenGL inside the container is actually going through your GPU rather than falling back to software:
+
+```bash
+# What renderer is OpenGL using?
+docker compose exec mirte_sim bash -lc 'glxinfo -B | grep -iE "vendor|renderer"'
+# Want: "OpenGL renderer string: NVIDIA GeForce ..." (NVIDIA mode)
+# Bad:  "OpenGL renderer string: llvmpipe ..."        (CPU software fallback)
+
+# Is the NVIDIA GPU actually reachable?
+docker compose exec mirte_sim nvidia-smi
+
+# Quick FPS sanity check (opens a small spinning-gears window)
+docker compose exec mirte_sim bash -lc 'vblank_mode=0 glxgears -info 2>&1 | head -5'
+```
+
+If `nvidia-smi` works but `glxinfo` says `llvmpipe`, you've hit the hybrid-laptop GLX dispatch issue — see the "single-digit FPS" troubleshooting section below.
+
+### Inspect the live ROS 2 graph
+
+```bash
+# All active topics
+docker compose exec mirte_sim bash -lc 'ros2 topic list'
+
+# All active services
+docker compose exec mirte_sim bash -lc 'ros2 service list'
+
+# All active controllers (from ros2_control)
+docker compose exec mirte_sim bash -lc 'ros2 control list_controllers'
+# Expect: joint_state_broadcaster, mirte_master_arm_controller,
+#         mirte_master_gripper_controller, pid_wheels_controller — all "active".
+# mirte_base_controller is intentionally absent in v0.2.x (see CLAUDE.md).
+
+# Snapshot of /odom (where the robot thinks it is)
+docker compose exec mirte_sim bash -lc 'ros2 topic echo --once /odom'
+
+# Lidar topic info
+docker compose exec mirte_sim bash -lc 'ros2 topic info /scan -v'
+
+# Generate a PDF of the full TF tree (then docker cp it out to view)
+docker compose exec mirte_sim bash -lc 'cd /tmp && ros2 run tf2_tools view_frames'
+docker compose cp mirte_sim:/tmp/frames.pdf ./frames.pdf
+
+# Look up a specific transform live
+docker compose exec mirte_sim bash -lc 'ros2 run tf2_ros tf2_echo map odom'
+docker compose exec mirte_sim bash -lc 'ros2 run tf2_ros tf2_echo odom base_link'
+```
+
+### Verify SLAM is actually building a map
+
+slam_toolbox emits very little log output once it's running — these checks confirm it's actually integrating scans:
+
+```bash
+# 1. Is something publishing on /map?
+docker compose exec mirte_sim bash -lc 'ros2 topic info /map -v'
+# Want: Publisher count: 1, Node name: slam_toolbox
+
+# 2. Is the map growing? Run twice with ~30 s of teleop in between.
+#    The width/height should be larger on the second probe.
+docker compose exec mirte_sim bash -lc 'timeout 3 ros2 topic echo --once /map_metadata'
+
+# 3. Does the map contain real data (not just unknown cells)?
+docker compose exec mirte_sim bash -lc \
+  'timeout 3 ros2 topic echo --once /map | grep -A1 "^data" | tr "," "\n" | sort -u | head'
+# Want: a mix of -1 (unknown), 0 (free), 100 (occupied).
+# If only -1: lidar isn't being integrated despite no errors.
+
+# 4. Is slam_toolbox publishing the map → odom transform?
+docker compose exec mirte_sim bash -lc 'timeout 3 ros2 run tf2_ros tf2_echo map odom'
+# Want: a translation/rotation pair updated continuously. That's the
+# pose-graph optimizer correcting accumulated odom drift.
+
+# 5. The "is this broken?" one-liner — count "Failed to compute odom pose"
+#    warnings over 15 s of slam launch. After v0.2.1 this should print 0.
+docker compose exec mirte_sim bash -lc '
+  nohup ros2 launch mirte_gazebo gazebo_mirte_master_empty.launch.xml gui:=False \
+    >/tmp/sim.log 2>&1 &
+  for i in $(seq 1 10); do sleep 2; grep -q "Successfully spawned entity" /tmp/sim.log && break; done
+  timeout 15 ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true \
+    slam_params_file:=/etc/mirte/slam.yaml 2>&1 \
+    | grep -cE "Failed to compute odom pose"
+'
+```
+
+### Visualize SLAM in RViz
+
+slam_toolbox ships an RViz config but its default view often points away from the actual map area. To see the map grow in real time:
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'rviz2 -d /opt/ros/humble/share/slam_toolbox/config/slam_toolbox_default.rviz'
+```
+
+Then in the RViz UI:
+
+1. **Displays panel → Global Options → Fixed Frame** = `map` (not `odom` or `base_link`).
+2. **Add → By topic → /map → Map** if not already added; tick the checkbox.
+3. **Add → By topic → /tf → TF** to see the frame tree as axis triads.
+4. **Add → RobotModel** with `Description Topic = /robot_description` and `Visual Enabled` ticked — shows MIRTE in the scene.
+5. **Views panel (right side) → Type: TopDownOrtho, Target Frame: base_link, Scale: 50** — locks the camera onto the robot from above so the map grows under it as you drive.
+
+The `MergeMaps: Failed to merge maps, is service running?` warning at the bottom is harmless — it's the slam_toolbox panel trying to talk to a service that only exists in offline mode. Ignore.
+
+### Drive a manual demo loop
+
+Reproducible "drive forward 1 m, stop" without keyboard input:
+
+```bash
+# In one shell: launch the sim
+docker compose exec mirte_sim bash -lc \
+  'ros2 launch mirte_gazebo gazebo_mirte_master_empty.launch.xml'
+
+# In another: forward 0.4 m/s for 2.5 s, then a zero command to stop
+docker compose exec mirte_sim bash -lc '
+  timeout 2.5 ros2 topic pub -r 30 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.4}}"
+  ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.0}}"
+'
+
+# Confirm the robot moved by reading /odom before and after
+docker compose exec mirte_sim bash -lc 'ros2 topic echo --once /odom | grep -A3 position'
+```
+
+### Plan an arm trajectory programmatically (no RViz)
+
+```bash
+# Sim must be running in another terminal first.
+docker compose exec mirte_sim bash -lc \
+  'ros2 launch mirte_moveit_config mirte_moveit.launch.py use_sim_time:=true' &
+
+# Send a named goal (defined in the SRDF) — moves the arm to its "home" pose
+docker compose exec mirte_sim bash -lc '
+  ros2 topic pub --once /move_group/goal moveit_msgs/msg/MoveGroupAction \
+    "{}"  # actual goal serialization is non-trivial — use the moveit_py API
+'
+
+# Easier: drop into a Python REPL with rclpy + moveit_py
+docker compose exec -it mirte_sim bash -lc 'python3 -i -c "
+from moveit_py.core import MoveItPy
+mirte = MoveItPy(node_name=\"mirte_repl\")
+arm = mirte.get_planning_component(\"mirte_arm\")
+print(\"groups:\", mirte.get_planning_components())
+"'
+```
+
+### Killing stale processes inside the container
+
+If a launch is hung after Ctrl-C and a re-launch errors with "topic already exists" or similar:
+
+```bash
+docker compose exec --user root mirte_sim bash -lc \
+  'pkill -9 -f gzserver; pkill -9 -f gzclient; pkill -9 -f spawn_entity; pkill -9 -f spawner; pkill -9 -f robot_state_publisher; pkill -9 -f twist_mux; pkill -9 -f "ros2 launch"; pkill -9 -f rviz2'
+```
+
+If that's not enough, recreate the container from scratch:
+
+```bash
+docker compose up -d --force-recreate
+```
+
+This is the "have you tried turning it off and on again" of mirte-docker — fast and almost always fixes weirdness.
+
+### Reset the host workspace
+
+If `colcon build` is producing strange errors that don't match your source changes, blow away the build artifacts and rebuild from scratch:
+
+```bash
+# As root because Docker may have created some files as root inside ros2_ws/build
+docker run --rm -v "$PWD":/host alpine sh -c 'rm -rf /host/ros2_ws/build /host/ros2_ws/install /host/ros2_ws/log'
+
+docker compose exec mirte_sim bash -lc 'cd /ros2_ws && colcon build --symlink-install'
+```
+
+### Test that the sim survived `--clean`
+
+Useful when you've changed `Dockerfile`, `install.sh`, or `sources.repos` and want a from-scratch verification:
+
+```bash
+./install.sh --clean
+./install.sh
+docker compose exec mirte_sim bash -lc \
+  'ros2 launch mirte_gazebo gazebo_mirte_master_empty.launch.xml gui:=False' &
+sleep 30
+docker compose exec mirte_sim bash -lc 'ros2 control list_controllers'
+# Want: 4 controllers active.
+```
+
+---
+
 ## Pinning MIRTE source
 
 `mirte-docker` ships with `mirte-ros-packages` pinned via the `MIRTE_REF` env-var. The default in `.env.example` is a SHA verified to build cleanly at the time of release. To track upstream's `develop` branch instead (faster moving, may break):
