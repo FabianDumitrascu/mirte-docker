@@ -71,8 +71,11 @@ In a third terminal, while the sim is running:
 
 ```bash
 docker compose exec mirte_sim bash -lc \
-  'ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true'
+  'ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true \
+     slam_params_file:=/etc/mirte/slam.yaml'
 ```
+
+The `slam_params_file:=/etc/mirte/slam.yaml` override is required: slam_toolbox's upstream default config has `base_frame: base_footprint`, but MIRTE's URDF only publishes `base_link` (no intermediate base_footprint). Without the override, slam_toolbox emits a "Failed to compute odom pose" warning loop and never builds a map. The image bakes in `/etc/mirte/slam.yaml` with `base_frame: base_link` and otherwise identical defaults.
 
 `slam_toolbox` subscribes to `/scan` (the LIDAR) and `/odom` and publishes an OccupancyGrid on `/map` plus the `map → odom → base_link` TF chain. Drive the robot around with teleop (the second terminal in the Quickstart) — RViz's `/map` topic will fill in as the lidar sweeps the world. Save:
 

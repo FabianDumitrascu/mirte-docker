@@ -43,6 +43,10 @@ RUN apt-get update \
     && rm -rf /tmp/_seed \
     && rm -rf /var/lib/apt/lists/*
 
+# slam_toolbox config tuned for MIRTE's TF tree (base_link, no base_footprint).
+# Use via `slam_params_file:=/etc/mirte/slam.yaml` on the launch command line.
+COPY config/mirte_slam.yaml /etc/mirte/slam.yaml
+
 # UID/GID-matched non-root user. Created AFTER the apt-install + rosdep layers
 # so changing HOST_UID across hosts doesn't invalidate the multi-GB cache.
 ARG HOST_UID=1000
