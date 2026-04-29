@@ -230,16 +230,35 @@ docker compose exec mirte_sim bash -lc 'ros2 control list_controllers'
 
 You should see `mirte_base_controller` `active`. If not, the launch file may have failed to start the controllers — restart Gazebo.
 
-### Gazebo runs but rendering is slow / `glxinfo` shows `llvmpipe` on an NVIDIA host
+### Gazebo runs at single-digit FPS on an NVIDIA host (hybrid laptop) — known issue
 
-`NVIDIA_DRIVER_CAPABILITIES` must include `graphics`. Check:
+Symptom: launch log shows `MESA: error: Failed to query drm device` and `libGL error: failed to load driver: iris` from `gzserver` / `gzclient`. `glxinfo` inside the container reports `OpenGL renderer string: llvmpipe (LLVM ...)`. Sim is usable but ~2 FPS.
+
+Root cause: on hybrid laptops (NVIDIA GPU + Intel iGPU), libglvnd's GLX dispatcher defaults to Mesa's iris driver, which fails on the NVIDIA-only `/dev/dri/renderD129` that the NVIDIA Container Toolkit forwards. OpenGL silently falls back to llvmpipe (software rendering).
+
+**No tested fix yet for v0.1.x.** Setting `__GLX_VENDOR_LIBRARY_NAME=nvidia` in the container env switches the renderer to NVIDIA but has caused gzserver instability in our test environment — try at your own risk.
+
+Workarounds you can try yourself:
+- Launch with sensors disabled: `ros2 launch mirte_gazebo gazebo_mirte_master_empty.launch.xml depth_camera_enable:=False lidar_enable:=False sonar_enable:=False`. Cuts a lot of the per-frame OpenGL load.
+- Use the Pioneer variant (smaller robot, fewer sensors) for non-Master work.
+- Run gzserver headless and gzclient in a separate session if your workflow allows.
+
+Tracked as a v0.2.x investigation.
+
+### Sim hangs at launch / `spawn_entity` times out at 30 s
+
+Symptom: `[ERROR] [spawn_urdf]: Service /spawn_entity unavailable. Was Gazebo started with GazeboRosFactory?` after 30 seconds, and gzserver appears to do nothing for tens of seconds during init.
+
+This was a v0.1.0 regression caused by Gazebo Classic blocking on its Fuel model database fetch (`models.gazebosim.org`) during startup whenever that server was slow. v0.1.1+ disables the fetch entirely by baking `GAZEBO_MODEL_DATABASE_URI=""` into the image. With the fetch disabled, gzserver uses only the locally-shipped `sun` and `ground_plane` models, which is what every MIRTE world needs.
+
+If you need to load custom online Fuel models for your own world, override the env-var per-launch:
 
 ```bash
-docker compose exec mirte_sim bash -lc 'echo $NVIDIA_DRIVER_CAPABILITIES'
-docker compose exec mirte_sim bash -lc 'glxinfo -B | grep -i renderer'
+docker compose exec mirte_sim bash -lc \
+  'GAZEBO_MODEL_DATABASE_URI=http://models.gazebosim.org/ ros2 launch ...'
 ```
 
-If the renderer string says `llvmpipe`, the NVIDIA runtime isn't fully wired. Confirm `docker info | grep -i nvidia` shows the runtime, then `./install.sh --clean` to rebuild from scratch.
+This re-introduces the latency / availability risk on Fuel.
 
 ---
 

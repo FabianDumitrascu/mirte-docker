@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.6
 # SPDX-License-Identifier: Apache-2.0
 
-FROM osrf/ros:humble-desktop-full-jammy
+FROM osrf/ros:humble-desktop-full-jammy@sha256:754442cc791309a99e2007b476c44ef318db9081a213e53e9cc8ef84cef243e3
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -52,7 +52,8 @@ RUN if ! getent group ${HOST_GID} >/dev/null 2>&1; then \
 ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
     QT_X11_NO_MITSHM=1 \
     NVIDIA_DRIVER_CAPABILITIES=all \
-    NVIDIA_VISIBLE_DEVICES=all
+    NVIDIA_VISIBLE_DEVICES=all \
+    GAZEBO_MODEL_DATABASE_URI=""
 
 # Auto-source ROS underlay + workspace overlay for every login shell. This is
 # what makes `docker compose exec mirte_sim bash -lc 'colcon build'` work — the

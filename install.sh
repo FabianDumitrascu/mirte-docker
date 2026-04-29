@@ -253,13 +253,15 @@ mkdir -p "$WS_SRC"
 
 # --- Bring up the container ----------------------------------------------
 
-build_args=( "--build" )
+# `docker compose up` does not accept --no-cache; it must be passed to a
+# separate `docker compose build` invocation, which is then re-used by `up`.
 if [ "$NO_CACHE" -eq 1 ]; then
-    build_args+=( "--no-cache" )
+    log_info "Forcing image rebuild from scratch (--no-cache)"
+    docker compose build --no-cache
 fi
 
 log_info "Bringing up container (image build on first run, ~8-15 min cold)"
-docker compose up -d "${build_args[@]}"
+docker compose up -d --build
 
 # --- First-time MIRTE workspace setup -------------------------------------
 
