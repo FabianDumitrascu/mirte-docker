@@ -12,7 +12,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ros-humble-gazebo-ros-pkgs \
         ros-humble-gazebo-ros2-control \
+        ros-humble-moveit \
+        ros-humble-nav2-bringup \
         ros-humble-rmw-cyclonedds-cpp \
+        ros-humble-ros2controlcli \
+        ros-humble-ros2-controllers \
+        ros-humble-slam-toolbox \
         python3-vcstool \
         python3-rosdep \
         python3-colcon-common-extensions \

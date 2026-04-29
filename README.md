@@ -56,6 +56,45 @@ docker compose exec mirte_sim bash -lc \
      --ros-args --remap cmd_vel:=/mirte_base_controller/cmd_vel_unstamped'
 ```
 
+Plan and execute arm trajectories with MoveIt — in a third terminal, while the sim is running:
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 launch mirte_moveit_config mirte_moveit.launch.py use_sim_time:=true'
+```
+
+RViz opens with the MotionPlanning panel. Drag the interactive marker on the arm tip, click "Plan", then "Execute" — the arm moves in Gazebo. The `use_sim_time:=true` override is required because the upstream launch file defaults to wall clock; without it `move_group` won't validate joint states from the sim and execution aborts. Inside the container the `ros2 control` CLI is also available — e.g. `docker compose exec mirte_sim bash -lc 'ros2 control list_controllers'` shows the live controllers (joint_state_broadcaster + arm + gripper + pid_wheels_controller; the upstream `mirte_base_controller` does not load because its mecanum-drive controller plugin is intentionally not installed in v0.2.x — see CLAUDE.md).
+
+### Build a 2D map with SLAM
+
+In a third terminal, while the sim is running:
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 launch slam_toolbox online_async_launch.py use_sim_time:=true'
+```
+
+`slam_toolbox` subscribes to `/scan` (the LIDAR) and `/odom` and publishes an OccupancyGrid on `/map` plus the `map → odom → base_link` TF chain. Drive the robot around with teleop (the second terminal in the Quickstart) — RViz's `/map` topic will fill in as the lidar sweeps the world. Save:
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 run nav2_map_server map_saver_cli -f /ros2_ws/empty_world_map'
+```
+
+The map is written to your host workspace at `ros2_ws/empty_world_map.{pgm,yaml}`.
+
+### Localize on a saved map with nav2
+
+Stop `slam_toolbox`, then in the same third terminal:
+
+```bash
+docker compose exec mirte_sim bash -lc \
+  'ros2 launch nav2_bringup bringup_launch.py use_sim_time:=true \
+     map:=/ros2_ws/empty_world_map.yaml'
+```
+
+`AMCL` takes the saved map and tracks the robot's pose. In RViz, use "2D Pose Estimate" to seed AMCL near the robot's actual sim pose, then "Nav2 Goal" to plan a path. Costmap tuning (footprint, inflation radius, planner timeouts) is up to you — the defaults work for empty worlds, less well for cluttered ones.
+
 ---
 
 ## Quickstart (as a submodule)
